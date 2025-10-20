@@ -19,6 +19,10 @@ async function captureFullPageScreenshot() {
     const originalScrollX = window.scrollX;
     const originalScrollY = window.scrollY;
 
+    // Scroll to top first to ensure we start from the beginning
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    await new Promise(resolve => setTimeout(resolve, 200));
+
     // Get page dimensions
     const pageWidth = Math.max(
       document.body.scrollWidth,
@@ -61,31 +65,44 @@ async function captureFullPageScreenshot() {
         const x = col * viewportWidth;
         const y = row * viewportHeight;
 
-        // Scroll to position
-        window.scrollTo(x, y);
+        console.log(`Scrolling to position (${x}, ${y}) for screenshot ${captureCount + 1}/${totalScreenshots}`);
 
-        // Wait for scroll to complete and content to render
-        await new Promise(resolve => setTimeout(resolve, 100));
+        // Scroll to position using instant behavior
+        window.scrollTo({
+          top: y,
+          left: x,
+          behavior: 'instant'
+        });
+
+        // Wait longer for scroll to complete and content to render
+        await new Promise(resolve => setTimeout(resolve, 300));
+
+        // Verify scroll position
+        const actualX = window.scrollX;
+        const actualY = window.scrollY;
+        console.log(`Actual scroll position: (${actualX}, ${actualY})`);
 
         // Capture screenshot via background script
         const screenshot = await captureVisibleTab();
 
         screenshots.push({
           data: screenshot,
-          x: x,
-          y: y,
+          x: actualX,
+          y: actualY,
           col: col,
           row: row
         });
 
         captureCount++;
         const progress = Math.round((captureCount / totalScreenshots) * 80); // 80% for capturing
-        updateProgress(progress, `Capturing... ${captureCount}/${totalScreenshots}`);
+        updateProgress(progress, `Capturing ${captureCount}/${totalScreenshots}`);
       }
     }
 
+    console.log(`Captured ${screenshots.length} screenshots, now stitching...`);
+
     // Restore original scroll position
-    window.scrollTo(originalScrollX, originalScrollY);
+    window.scrollTo({ top: originalScrollY, left: originalScrollX, behavior: 'instant' });
 
     updateProgress(85, 'Stitching images...');
 
@@ -125,19 +142,30 @@ async function stitchScreenshots(screenshots, pageWidth, pageHeight, viewportWid
   canvas.height = pageHeight;
   const ctx = canvas.getContext('2d');
 
+  // Fill with white background
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, pageWidth, pageHeight);
+
+  console.log(`Stitching ${screenshots.length} screenshots into ${pageWidth}x${pageHeight} canvas`);
+
   // Load and draw all screenshots
-  for (const screenshot of screenshots) {
+  for (let i = 0; i < screenshots.length; i++) {
+    const screenshot = screenshots[i];
     const img = await loadImage(screenshot.data);
+
+    console.log(`Drawing screenshot ${i + 1}: position (${screenshot.x}, ${screenshot.y}), size ${img.width}x${img.height}`);
 
     const sx = 0; // source x
     const sy = 0; // source y
-    const sw = Math.min(viewportWidth, pageWidth - screenshot.x); // source width
-    const sh = Math.min(viewportHeight, pageHeight - screenshot.y); // source height
+    const sw = Math.min(img.width, pageWidth - screenshot.x); // source width
+    const sh = Math.min(img.height, pageHeight - screenshot.y); // source height
     const dx = screenshot.x; // destination x
     const dy = screenshot.y; // destination y
 
     ctx.drawImage(img, sx, sy, sw, sh, dx, dy, sw, sh);
   }
+
+  console.log('Stitching complete, converting to PNG');
 
   // Convert canvas to data URL
   return canvas.toDataURL('image/png');
