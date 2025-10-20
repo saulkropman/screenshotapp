@@ -18,6 +18,20 @@ document.addEventListener('DOMContentLoaded', function() {
       // Get the active tab
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
+      // Ensure content script is loaded by injecting it
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['content.js']
+        });
+      } catch (err) {
+        // Content script may already be loaded, that's okay
+        console.log('Content script injection:', err.message);
+      }
+
+      // Wait a brief moment for the script to initialize
+      await new Promise(resolve => setTimeout(resolve, 100));
+
       // Send message to content script to start capture
       const response = await chrome.tabs.sendMessage(tab.id, { action: 'captureFullPage' });
 
